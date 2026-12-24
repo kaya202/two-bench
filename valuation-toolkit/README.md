@@ -140,7 +140,7 @@ cache so the notebook doesn't re-hit the API every run.
 pytest
 ```
 
-67 tests across 6 files, all running against hand-verified synthetic data
+68 tests across 6 files, all running against hand-verified synthetic data
 — no network calls, no live yfinance dependency, so the suite is fast
 (under 3 seconds) and deterministic. Covers the pure-math functions
 (WACC, both terminal value methods, discounting, multiple statistics),

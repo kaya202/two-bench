@@ -19,7 +19,7 @@ document, not deleted.
 - `company.py` / `utils.py`: historical UFCF build, CAPM, WACC, both terminal
   value methods, discounting, multiple statistics — verified against a
   synthetic 3-year dataset with hand-checked arithmetic, and now covered by
-  67 automated pytest tests (`tests/`, ~1.4s, no network calls).
+  68 automated pytest tests (`tests/`, ~1.4s, no network calls).
 - `data/fetch.py`: full pull tested against MSFT, AAPL, SAP, ORCL, CCL,
   RCL, NCLH, VIK; cache hit/miss timing confirmed (2.66s cold vs. 0.01s
   cached); graceful degradation confirmed against a deliberately invalid

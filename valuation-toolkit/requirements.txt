@@ -7,4 +7,4 @@ numpy==2.5.2
 matplotlib==3.11.1
 yfinance==1.7.0
 pytest==9.1.1
-jupyter>=1.0
+jupyter==1.1.1

@@ -6,36 +6,55 @@ It's organized in three parts: what was actually verified against live data,
 what the toolkit deliberately does *not* do (and why), and what still needs
 a decision from the project owner before this is "done."
 
-## What has actually been tested
+## Tested
 
 Every module was exercised against live yfinance data during development,
-not just unit-level logic:
+not just unit-level logic. The walkthrough notebook and README screenshots
+run on **Carnival Corporation (CCL)** — swapped in from an initial MSFT
+version specifically because MSFT's scale made the credit overlay's output
+too flat to be a convincing demo (see "Walkthrough company" below); MSFT
+was kept as a deliberate contrast point in both the notebook and this
+document, not deleted.
 
 - `company.py` / `utils.py`: historical UFCF build, CAPM, WACC, both terminal
   value methods, discounting, multiple statistics — verified against a
-  synthetic 3-year dataset with hand-checked arithmetic.
-- `data/fetch.py`: full pull tested against MSFT, AAPL, SAP, ORCL; cache
-  hit/miss timing confirmed (2.66s cold vs. 0.01s cached); graceful
-  degradation confirmed against a deliberately invalid ticker.
-- `dcf.py`: full `run_dcf` pipeline and sensitivity grid run against MSFT;
-  heatmap rendering checked visually, including the NaN-handling path for
-  WACC/growth combinations outside Gordon Growth's valid domain.
+  synthetic 3-year dataset with hand-checked arithmetic, and now covered by
+  67 automated pytest tests (`tests/`, ~1.4s, no network calls).
+- `data/fetch.py`: full pull tested against MSFT, AAPL, SAP, ORCL, CCL,
+  RCL, NCLH, VIK; cache hit/miss timing confirmed (2.66s cold vs. 0.01s
+  cached); graceful degradation confirmed against a deliberately invalid
+  ticker.
+- `dcf.py`: full `run_dcf` pipeline and sensitivity grid run against both
+  MSFT and CCL; heatmap rendering checked visually, including the
+  NaN-handling path for WACC/growth combinations outside Gordon Growth's
+  valid domain.
 - `comps.py`: peer selection, multiple fetching, and the football field
-  chart run against a real 7-name tech peer set; label-collision issues
-  found and fixed by visual inspection, not assumed away.
-- `precedent_transactions.py`: 6 real M&A deals individually researched and
-  source-linked (see `data/precedent_transactions.csv`); control premium
-  calculation run against the MSFT/tech-comps case, which produced a
-  **negative** premium — a real, disclosed result (see below), not hidden.
+  chart run against a real 8-name tech peer set (MSFT case) and a 3-name
+  pure-play cruise peer set (CCL case: RCL, NCLH, VIK); label-collision
+  issues found and fixed by visual inspection, not assumed away.
+- `precedent_transactions.py`: 8 real M&A deals individually researched and
+  source-linked (see `data/precedent_transactions.csv`) — 6 enterprise-
+  software deals (2014–2022) plus 2 cruise-line deals (2014, 2018,
+  added specifically for the CCL walkthrough). Control premium tested in
+  both directions: MSFT/tech-comps produced a **negative** premium
+  (−5.7%), CCL/cruise-comps produced a **positive** one (+1.3%) — both are
+  real, disclosed results (see below), not hidden either way.
 - `credit_overlay.py`: leverage/coverage/recovery tables and chart run
-  against an MSFT-derived DCF enterprise value; a real bug (covenant-breach
-  flags silently dropped before reaching the chart) was caught this way and
-  fixed.
+  against both an MSFT-derived and a CCL-derived DCF enterprise value. Two
+  real bugs were caught this way, not in code review: covenant-breach flags
+  silently dropped before reaching the chart (MSFT run), and the DCF's
+  manually-overridden tax rate (2%, for CCL's real IRC §883 shipping-
+  income exemption) silently diverging from `compute_wacc`'s own tax-rate
+  default, which fell back to CCL's *raw fetched* 2025 rate (0.4%) instead
+  — two different numbers for the same real-world fact, caught by actually
+  reading the executed WACC build-up table rather than assuming the
+  numbers were consistent.
 - Currency-mismatch guard: confirmed SAP reports `currency="USD"` (its
   ADR's quote currency) but `financialCurrency="EUR"` (its statements) via
   direct inspection of yfinance's own output, then confirmed the new guard
   actually raises in `enterprise_value_market` and `dcf.compute_wacc` for
-  SAP, and does *not* false-positive on MSFT/AAPL/ORCL (all USD/USD).
+  SAP, and does *not* false-positive on MSFT/AAPL/ORCL/CCL/RCL/NCLH/VIK
+  (all USD/USD).
 
 ## Deliberate scope boundaries (not bugs — disclosed tradeoffs)
 
@@ -78,6 +97,36 @@ incorrectly flip that inflow into an apparent outflow. This is a real
 theoretical edge case, not one actually encountered in testing (all tickers
 tested had ordinary net capex outflows).
 
+**Auto-fetched beta can be unusually high for a volatile/cyclical sector,
+and this toolkit doesn't correct it.** CCL's Yahoo-reported beta is ~2.3,
+well above the ~1.5–2.0 more commonly cited as a "normalized" cruise/
+leisure-travel beta — plausibly because Yahoo's undocumented lookback
+window (see `fetch_beta`'s own docstring) still includes CCL's extreme
+COVID-era volatility. The walkthrough notebook uses this fetched value as
+the base case and flags it explicitly in markdown rather than silently
+substituting a "more reasonable" number — the point of pulling beta live
+is to show what the data actually says, including when it's a value worth
+a human's skepticism.
+
+**Manual tax-rate overrides need to be applied consistently across both
+`project_ufcf` and `compute_wacc`, and nothing enforces that.** CCL's real
+effective tax rate is minimal — Panamanian-incorporated cruise operators
+qualify for the IRC §883 exemption on qualifying international shipping
+income, well documented in Carnival's own 10-Ks — so the walkthrough
+overrides the DCF's forward tax-rate assumption to 2%. `compute_wacc` has
+its own independent `tax_rate`
+parameter (used for the after-tax cost-of-debt calc) that, if left
+unset, falls back to `company.latest("tax_rate")` — CCL's *raw fetched*
+2025 rate (0.4%), a different number for the same underlying real-world
+reason. This was caught during development by reading the executed WACC
+table and noticing the tax rate shown didn't match the DCF's assumption;
+the fix was passing `tax_rate` explicitly into both call sites, not a
+code change, since both defaults are working exactly as documented — the
+toolkit doesn't (and can't, in general) know that two separately-named
+parameters in two different functions should represent "the same" real-
+world quantity for a given company. Worth checking any time a manual
+override matters to more than one function call.
+
 **Credit overlay is a single-tranche, single-scenario, static model.**
 `leverage_analysis`/`downside_recovery` treat the entire assumed debt
 quantum as one tranche senior to all equity (no subordination waterfall
@@ -90,13 +139,20 @@ own docstring). This is intentional scope for a valuation-toolkit overlay,
 not a substitute for a full LBO or Monte Carlo credit model.
 
 **Small sample sizes throughout.** Realistic peer sets (5–10 tickers) and
-the curated precedent-transaction dataset (6 deals, per the build spec's
-own "5–10 real, sourced transactions" ask) both produce quartile statistics
-that are illustrative, not statistically robust — one data point can move
-a quartile meaningfully at this N. `comps.summarize_peer_multiples` and
-`precedent_transactions.summarize_transaction_multiples` both now emit an
-explicit warning when a metric has fewer than 5 usable data points, so this
-surfaces at runtime rather than only in this document.
+the curated precedent-transaction dataset (8 deals total, per the build
+spec's own "5–10 real, sourced transactions" ask, applied per sector — 6
+enterprise-software, 2 cruise-line) both produce quartile statistics that
+are illustrative, not statistically robust — one data point can move a
+quartile meaningfully at this N. This is most acute for CCL's own
+peer/deal sets: only 3 pure-play public cruise comps exist (RCL, NCLH,
+VIK) and only 2 sourced cruise-sector precedent deals exist, because CCL,
+RCL, and NCLH together represent the large majority of global ocean cruise
+capacity — there simply isn't a larger universe of comparable public
+companies or historical deals to draw from, not a research shortfall.
+`comps.summarize_peer_multiples` and
+`precedent_transactions.summarize_transaction_multiples` both emit an
+explicit warning when a metric has fewer than 5 usable data points, so
+this surfaces at runtime rather than only in this document.
 
 **Precedent-transaction sector labels are a custom taxonomy**, not
 yfinance's coarser GICS `sector` field. `filter_transactions(sector=...)`
@@ -106,14 +162,19 @@ peer-selection sector filter in `comps.select_peers` returns) — passing one
 where the other is expected will silently match zero rows. This is now
 called out explicitly in `filter_transactions`'s docstring.
 
-**Control premium can come out negative.** Tested directly: pairing the
-curated 2014–2022 precedent-transaction set against a *current* (2026)
-trading-comps peer set for MSFT produced a **−11.4%** "control premium" —
-the peer set's richly-rated, high-growth names outvalued the historical
-deal multiples. This isn't a bug in the formula; it's a vintage/growth-
-profile mismatch between the two inputs, and `control_premium()`'s
-docstring now says so explicitly rather than letting a negative number
-read as a broken calculation.
+**Control premium can come out negative — or positive, depending on
+vintage/growth-profile alignment.** Tested both ways: the MSFT/tech-comps
+pairing (used in the notebook) produced **−5.7%**, because the curated
+2014–2022 software deal set doesn't match a *current* (2026) trading-comps
+peer set that includes richly-rated, higher-growth names like ServiceNow
+and Apple. The CCL/cruise-comps pairing produced **+1.3%** — a much closer
+match, since both the deal multiples (12.2x–14.0x) and the current peer
+multiples (8.4x–16.2x, median 12.9x) happen to sit in a similar band. Note
+this is close to coincidental (n=2 deals, n=3 peers), not proof the
+cruise-sector pairing is more "correct" methodology than the software one
+— it's the small-sample-size caveat above showing up again from a
+different angle. Either sign is a legitimate answer, not a bug;
+`control_premium()`'s docstring explains both cases explicitly.
 
 **Cache has no automatic expiry.** `data/fetch.py` caches yfinance pulls
 indefinitely until `refresh=True` is passed. A `cache_age(ticker)` helper
@@ -121,51 +182,49 @@ now exists to check staleness, but nothing calls it automatically — a
 notebook re-run months from now will silently reuse old market data unless
 someone remembers to check or refresh.
 
-## Engineering scope not yet addressed
+## Engineering scope
 
-- **No automated test suite yet.** `tests/` is scheduled as the next build
-  step. Until it lands, all verification above was manual/ad hoc, run and
-  discarded — there is no regression protection against a future edit
-  breaking something that currently works.
-- **No linting or type-checking configured** (no ruff/mypy). Not requested
-  by the original build spec (which asks only for pytest), so this wasn't
-  added unilaterally — see open questions below.
-- **No CI workflow** (e.g. GitHub Actions running pytest on push). Same
-  reasoning — not in the original spec, flagged as an open question rather
-  than assumed.
-- **No LICENSE file.** A public GitHub repo with no license is, by default,
-  all-rights-reserved — worth a deliberate choice, not an oversight.
+- **Automated tests: done.** 68 pytest tests across 6 files (`tests/`),
+  all against hand-verified synthetic data, no network calls, ~1.4s.
+- **Linting/type-checking (ruff/mypy): deliberately skipped**, per a direct
+  decision — full mypy/ruff enforcement judged lower value for the effort
+  than other polish, given the original spec only asked for pytest.
+- **CI: added.** `.github/workflows/tests.yml` at the root of the repo runs
+  pytest on every push, with no network calls (so it doesn't depend on
+  yfinance's uptime).
+- **LICENSE: added.** MIT.
 - **`data/fetch.py` retains a `sys.path` insert** as a zero-install
-  convenience, alongside the new `pyproject.toml` (which enables a proper
+  convenience, alongside `pyproject.toml` (which enables a proper
   `pip install -e .`). Not removed outright, to avoid risking the
-  currently-working import path under time pressure — see open questions.
+  currently-working import path under time pressure.
 - **`requirements.txt` pins the exact versions this was built and tested
-  against** (pandas 3.0.5, numpy 2.5.2, matplotlib 3.11.1, yfinance 1.7.0,
-  pytest 9.1.1) except `jupyter`, left as a floor since it hasn't been
-  installed/exercised yet this session — will pin once the notebook module
-  is built and actually run end to end.
+  against**, including `jupyter` now that the notebook has actually been
+  built and executed end to end (pandas 3.0.5, numpy 2.5.2, matplotlib
+  3.11.1, yfinance 1.7.0, pytest 9.1.1, jupyter 1.1.1).
 
-## Open questions for the project owner
+## Status: all 9 build-order modules complete, decisions made
 
-1. **Walkthrough company for the notebook.** MSFT was used throughout
-   development/testing. It tells a clean equity-valuation story, but its
-   credit_overlay output is somewhat flat (100% recovery even at 6x
-   leverage + a 25% EBITDA stress — interest coverage covenants bind well
-   before recovery risk does, at MSFT's scale). Keep MSFT and lean into
-   that as the narrative ("here's why credit doesn't lever mega-cap tech"),
-   or switch to a more leverage-relevant mid-cap for a punchier
-   credit_overlay demo?
-2. **LICENSE.** No license currently exists. MIT is the conventional
-   default for a portfolio piece meant to be read/reused freely — add it,
-   pick something else, or skip it deliberately?
-3. **Linting/type-checking (ruff/mypy).** Not in the original spec. Worth
-   adding for extra polish, or keep scope to exactly what was asked
-   (pytest only)?
-4. **CI (GitHub Actions running pytest on push).** Same question — polish
-   beyond the original spec, add or skip?
-5. **Precedent-transaction dataset size.** Currently 6 real, sourced deals,
-   matching the spec's own "5–10" ask. Acceptable as-is, or should more
-   deals be researched to round it out toward the upper end of that range?
+Everything through `README.md` (module 9) is built, tested, and executed
+end to end. Five decisions that were open questions in an earlier version
+of this document have since been made explicitly by the project owner:
 
-This file should be linked from the README once that's built, so it stays
-visible to anyone reviewing the repo rather than buried in commit history.
+1. **Walkthrough company: switched from MSFT to Carnival Corp (CCL).**
+   MSFT's credit_overlay output was too flat (100% recovery even at 6x +
+   severe stress) to be a convincing demo of the toolkit's differentiator.
+   CCL has real, recent, sourced leverage history (peaked ~6.8x net
+   debt/EBITDA at end of 2023, deleveraged to ~3.1x–3.4x since) that maps
+   directly onto the credit overlay's 3x–6x sweep, and its downside
+   scenario actually breaches covenant and wipes out equity at 6x — a
+   materially different, more informative chart. MSFT's flat result is
+   kept as a one-line contrast in both the notebook and this document,
+   not deleted, because it's a genuinely sharp finding in its own right
+   ("interest coverage binds before recovery risk for a firm this size").
+2. **LICENSE: added, MIT.**
+3. **Linting/type-checking (ruff/mypy): skipped deliberately** — judged
+   lower value for the effort than other polish.
+4. **CI: added** — GitHub Actions running pytest on every push.
+5. **Precedent-transaction dataset: left at 6 for the enterprise-software
+   set** (not padded toward 10 just to hit a round number — quality/
+   sourcing mattered more than count). Separately, 2 more real cruise-
+   sector deals were added specifically to support the CCL walkthrough,
+   for the reason explained under "Small sample sizes" above.

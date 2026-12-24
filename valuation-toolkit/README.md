@@ -1,6 +1,6 @@
 # Valuation Toolkit
 
-[![tests](https://github.com/OWNER/REPO/actions/workflows/tests.yml/badge.svg)](https://github.com/OWNER/REPO/actions/workflows/tests.yml)
+[![tests](https://github.com/kaya202/two-bench/actions/workflows/tests.yml/badge.svg)](https://github.com/kaya202/two-bench/actions/workflows/tests.yml)
 
 Python valuation engine. DCF, trading comparables, and precedent
 transactions built around a **credit-analysis overlay** that every method
@@ -54,7 +54,6 @@ valuation-toolkit/
 │   └── walkthrough.ipynb           # End-to-end worked example (Carnival Corp, CCL)
 ├── tests/                          # pytest — see Testing below
 ├── docs/images/                    # Screenshots embedded in this README
-├── .github/workflows/tests.yml     # CI: runs pytest on every push
 ├── LIMITATIONS.md                  # Every simplification & open question, stated explicitly
 ├── LICENSE                         # MIT
 ├── pyproject.toml
@@ -65,8 +64,8 @@ valuation-toolkit/
 ## Quick start
 
 ```bash
-git clone <this-repo-url>
-cd valuation-toolkit
+git clone https://github.com/kaya202/two-bench
+cd two-bench/valuation-toolkit
 pip install -r requirements.txt
 jupyter notebook notebooks/walkthrough.ipynb
 ```
